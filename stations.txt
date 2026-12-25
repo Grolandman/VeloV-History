@@ -1,0 +1,8 @@
+# Une station par ligne : son numéro, puis son nom (facultatif).
+# Dans la page, le bouton « Copier la liste des stations » prépare ce contenu.
+10024 MAISONS NEUVES
+3005 SAXE / GAMBETTA
+3008 INSTITUT LUMIERE
+8002 PLACE AMBROISE COURTOIS
+5005 SAINT-PAUL
+3034 GARIBALDI / PENSIONNAT

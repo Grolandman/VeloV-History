@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vélos disponibles à Lyon</title>
+<meta name="claude:search" content="Carte et liste des stations Vélo'v de la métropole de Lyon, avec le nombre de vélos et de places libres. On cherche une station, on filtre celles qui ont des vélos on garde des favoris, et on suit l’historique sur un an de stations choisies. Une seconde vue affiche toutes leurs courbes ensemble, avec le total du réseau. On peut superposer les jours ou les semaines pour voir une tendance. Fond rouge et blanc, points pleins ou creux. Aussi : vélos en libre-service, disponibilité des stations, équivalent lyonnais du Vélib.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#191314);--ink:light-dark(#201516,#f7efef);--mut:light-dark(#695b5c,#b9a9aa);--line:light-dark(#e5dcdc,#3b2e2f);--soft:light-dark(#f6f0ef,#251c1d);--red:#c8102e;--mark:light-dark(#c8102e,#ff5a6e);--on:light-dark(#fff,#24090d);--c-me:light-dark(#c8102e,#f0455c);--c-el:light-dark(#0c8f7a,#1fa08a);--c-pl:light-dark(#000,#fff);--c-mo:light-dark(#1c6dd0,#4a94ee)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,"Segoe UI",sans-serif;overflow-x:clip;display:flex;flex-direction:column}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{background:var(--red);color:#fff;padding:18px max(16px,2.5vw);display:flex;flex-wrap:wrap;gap:12px 28px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(28px,4.4vw,42px);line-height:1.05;margin:0;font-weight:700;text-wrap:balance}
+#etat{margin:6px 0 0;font-size:15px}
+header button{background:#fff;color:#8f0a20;border:0;border-radius:6px;min-height:44px;padding:0 18px;font-weight:600;cursor:pointer}
+header :focus-visible{outline-color:#fff}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+</style>
+<header><div><h1 id="titre">Vélos disponibles à Lyon</h1><p id="etat" role="status">Connexion à l'open data du Grand Lyon…</p></div>
+<div class="acts"><button id="bv" aria-pressed="false">Toutes les courbes</button><button id="maj">Actualiser</button><button id="imp">Importer un fichier</button></div></header>
+<style>
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,370px);min-height:0}
+#zone{position:relative;min-height:320px}
+#carte{position:absolute;inset:0;background:var(--soft);font:inherit;z-index:0}
+.pt{border-radius:50%;display:grid;place-items:center;font:700 14px/1 Barlow,sans-serif;border:2px solid var(--mark);background:var(--mark);color:var(--on)}
+.pt.v{background:var(--bg);color:var(--mark)}
+.pt.f{background:var(--mut);border-color:var(--mut);color:var(--bg)}
+.loin .pt{font-size:0}
+.pt.sel{outline:4px solid var(--ink);outline-offset:1px}
+.com{white-space:nowrap;font-weight:600;font-size:14px;line-height:1.2;color:var(--ink);background:var(--bg);padding:1px 6px;border-radius:4px;transform:translate(-50%,-50%);width:auto!important;height:auto!important;pointer-events:none!important}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--bg);color:var(--ink);border-radius:6px}
+.leaflet-popup-content{font:15px/1.4 Barlow,sans-serif;margin:14px 18px}
+.leaflet-popup-content b{font-size:17px}
+.leaflet-bar a{background:var(--bg);color:var(--ink);border-color:var(--line)!important}
+.leaflet-container .leaflet-control-attribution{background:var(--bg);color:var(--mut);font-size:13px}.leaflet-control-attribution a{color:inherit}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.85)}}
+:root[data-theme=dark] .leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.85)}
+#aide{position:absolute;inset:0;z-index:5;overflow:auto;background:var(--bg);padding:clamp(20px,4vw,44px) max(16px,3vw)}
+#aide>div{max-width:560px}#aide h2{font-size:26px;line-height:1.15;margin:0 0 10px}#aide ol{padding-left:22px;margin:14px 0}#aide li{margin-bottom:12px}
+#aide a{color:var(--mark);font-weight:600}
+#fic{display:block;width:100%;margin-top:8px;padding:12px;background:var(--soft);border:2px dashed var(--mut);border-radius:6px;min-height:52px}
+#col{width:100%;height:84px;background:var(--soft);border:1px solid var(--mut);border-radius:6px;padding:10px;font-size:16px;display:block;margin-top:6px}
+#err{color:var(--mark);font-weight:600}
+.plat{background:var(--soft);border:1px solid var(--mut);border-radius:6px;min-height:44px;padding:0 16px;cursor:pointer}
+aside{display:flex;flex-direction:column;border-left:1px solid var(--line);min-height:0;overflow:auto}aside>*{flex:none}
+.outils{padding:14px 16px;border-bottom:1px solid var(--line)}
+#q{width:100%;min-height:44px;padding:0 12px;border:1px solid var(--mut);border-radius:6px;background:var(--bg);font-size:16px}
+#filtres{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#filtres button{border:1px solid var(--mut);background:none;border-radius:6px;min-height:44px;padding:0 11px;cursor:pointer;font-size:15px}
+#filtres button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#liste{list-style:none;margin:0;padding:0;overflow:auto;flex:1 0 230px}
+#liste li{display:flex;border-bottom:1px solid var(--line)}
+#liste .s{flex:1;display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:center;text-align:left;background:none;border:0;padding:10px 0 10px 16px;cursor:pointer}
+#liste .s:hover,#liste .on{background:var(--soft)}
+#liste .pt{width:42px;height:42px;font-size:19px}
+#liste strong{display:block;font-weight:600;line-height:1.25}#liste small{color:var(--mut);font-size:14px}
+.fav{background:none;border:0;width:48px;cursor:pointer;color:var(--mut)}.fav svg{width:22px;fill:none;stroke:currentColor;stroke-width:2;vertical-align:middle}
+.fav[aria-pressed=true]{color:var(--mark)}.fav[aria-pressed=true] svg{fill:currentColor}
+#pas{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:15px}#pas select{font:inherit;font-size:16px;color:inherit;background:var(--bg);border:1px solid var(--mut);border-radius:6px;min-height:44px;padding:0 8px}
+#sauv{padding:12px 16px;border-bottom:1px solid var(--line)}#sauv p{margin:0;font-size:14px;color:var(--mut)}#sauv p.al{color:var(--mark);font-weight:600}#sauv .rg{margin-top:8px}
+#git{padding:12px 16px;border-bottom:1px solid var(--line);font-size:15px}#git input{flex:1 1 170px;min-height:44px;padding:0 12px;border:1px solid var(--mut);border-radius:6px;background:var(--bg);font-size:16px}#git p{margin:6px 0 0;font-size:14px;color:var(--mut)}#git p.al{color:var(--mark);font-weight:600}
+#fiche{padding:14px 16px;border-bottom:1px solid var(--line);background:var(--soft)}
+#fiche h2{font-size:20px;line-height:1.2;margin:0}#fiche p{margin:4px 0 0;font-size:14px;color:var(--mut)}
+#fiche .hd{display:flex;gap:8px;justify-content:space-between;align-items:start}
+#fx{background:none;border:0;width:44px;height:44px;margin:-10px -12px 0 0;font-size:24px;cursor:pointer;flex:none}
+.rg{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.rg button{background:var(--bg);border:1px solid var(--mut);border-radius:6px;min-height:44px;padding:0 12px;cursor:pointer;font-size:15px}
+.rg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#suivre.non{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+#gw{position:relative;margin-top:10px}#g{display:block;width:100%;height:206px;touch-action:pan-y;font:13px Barlow,sans-serif}
+#g text{fill:var(--mut)}
+#tip,.tip{position:absolute;top:0;background:var(--ink);color:var(--bg);font-size:14px;padding:5px 9px;border-radius:4px;pointer-events:none;white-space:pre;line-height:1.35;z-index:2}
+#leg svg,#vl svg{width:22px;height:10px;margin-right:7px;vertical-align:middle}#leg b{font-weight:700}
+#leg button[aria-pressed],#vl button[aria-pressed]{background:var(--bg);color:var(--ink)}#leg button[aria-pressed=false],#vl button[aria-pressed=false]{color:var(--mut);text-decoration:line-through;border-style:dashed}#leg button[aria-pressed=false] svg,#vl button[aria-pressed=false] svg{opacity:.3}
+#liste .suivi{color:var(--ink);font-weight:600}
+.rien{padding:20px 16px;color:var(--mut)}
+@media(max-width:640px){body,html{height:auto}main{display:block}#zone{height:56vh;min-height:360px}#zone.ouvert{height:auto}#zone.ouvert #aide{position:relative}#zone.ouvert #carte{display:none}aside{border:0;overflow:visible}#liste{overflow:visible}}
+</style>
+<style>
+#vue{flex:1;min-height:0;overflow:auto;padding:16px max(16px,2.5vw) 32px}
+#vb{display:flex;flex-wrap:wrap;gap:0 24px;align-items:end}
+#vi{margin:12px 0 0;color:var(--mut);font-size:15px;max-width:70ch}#vi.al{color:var(--mark);font-weight:600}
+#vg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:26px 28px;margin-top:20px}
+#vg .res{grid-column:1/-1}#vg .res svg{height:250px}#vg .res h2{font-size:22px;padding:6px 0}
+#leg button.ch,#vl button.ch{color:var(--ink);text-decoration:none;border-style:solid}#leg button.ch[aria-pressed=true],#vl button.ch[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.cle{display:inline-flex;align-items:center;font-size:14px;color:var(--mut);margin-right:8px;min-height:28px}
+#vg h2{margin:0;font-size:18px;line-height:1.25}
+#vg h2 button{background:none;border:0;padding:6px 0;font-weight:600;text-align:left;cursor:pointer;min-height:44px}#vg h2 button:hover{text-decoration:underline}
+#vg p{margin:0;font-size:14px;color:var(--mut)}
+#vg .gw{position:relative;margin-top:8px;background:var(--soft);padding:8px 10px 4px 6px;border-radius:6px}
+.gw svg{display:block;width:100%;height:186px;touch-action:pan-y;font:13px Barlow,sans-serif}.gw text{fill:var(--mut)}
+@media(max-width:640px){#vue{overflow:visible}}
+</style>
+<section id="vue" aria-label="Courbes de toutes les stations suivies" hidden>
+<div id="vb"><div class="rg" id="vl" role="group" aria-label="Courbes affichées"></div><div class="rg" id="vm" role="group" aria-label="Superposition"></div><div class="rg" id="vd" role="group" aria-label="Période"></div><div class="rg"><button id="ve">Même échelle partout</button></div></div>
+<p id="vi"></p><div id="vg"></div></section>
+<main><section id="zone" aria-label="Carte des stations"><div id="carte"></div>
+<div id="aide" hidden><div><h2 id="ah">Charger l'état des stations</h2><p id="ap"></p>
+<ol><li><a id="lien" target="_blank" rel="noopener">Télécharger le fichier officiel des stations</a> (CSV, open data du Grand Lyon, sans compte).</li>
+<li><label for="fic">Ouvrir ce fichier ici.</label><input type="file" id="fic" accept=".csv,.json,.geojson,.txt"></li></ol>
+<label for="col">Ou coller son contenu :</label><textarea id="col" spellcheck="false"></textarea><p id="err" role="alert"></p>
+<button class="plat" id="fermer" hidden>Revenir à la carte</button></div></div></section>
+<aside aria-label="Liste des stations"><div class="outils"><input id="q" type="search" placeholder="Station, rue ou commune" aria-label="Chercher une station">
+<div id="filtres" role="group" aria-label="Filtrer"><button data-f="tout">Toutes</button><button data-f="velo">Avec vélos</button><button data-f="vide">Sans vélo</button><button data-f="place">Avec places</button><button data-f="fav">Favoris</button><button data-f="suivi">Suivies</button></div><div id="pas"><label for="inter">Intervalle des relevés</label><select id="inter"></select></div></div>
+<div id="sauv" hidden><p id="si" role="status"></p><div class="rg"><button id="sd"></button><button id="sc" hidden>Changer de dossier</button><button id="sr" hidden>Reprendre une copie</button><input type="file" id="sf" accept=".json" hidden></div></div>
+<div id="git" hidden><label for="gd">Historique GitHub, quand ce PC est éteint</label><div class="rg"><input id="gd" placeholder="compte/depot" spellcheck="false" autocapitalize="off"><button id="gc">Connecter</button><button id="gl">Copier la liste des stations</button></div><p id="gi" role="status"></p></div>
+<section id="fiche" aria-label="Historique de la station" hidden><div class="hd"><h2 id="fn"></h2><button id="fx" aria-label="Fermer l'historique">×</button></div>
+<div id="hist"><div class="rg" id="leg" role="group" aria-label="Courbes affichées"></div><div id="gw"><svg id="g" role="img" aria-label="Vélos mécaniques, vélos électriques et places libres au fil du temps"></svg><span id="tip" hidden></span></div>
+<div class="rg" id="hm" role="group" aria-label="Superposition"></div><div class="rg" id="hd" role="group" aria-label="Période"></div></div>
+<p id="fi" role="status"></p><div class="rg"><button id="suivre"></button><button id="copier">Copier les relevés</button><button id="effacer">Effacer</button></div></section>
+<ul id="liste"></ul></aside></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>{
+// Source : Métropole de Lyon / JCDecaux, Licence Ouverte 2.0, rafraîchie toutes les minutes
+const BASE='https://data.grandlyon.com/geoserver/metropole-de-lyon/ows?SERVICE=WFS&VERSION=2.0.0&request=GetFeature&typename=metropole-de-lyon:jcd_jcdecaux.jcdvelov&SRSNAME=EPSG:4326&outputFormat=';
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const mem={get(k,d){try{return JSON.parse(localStorage.getItem('velov.'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('velov.'+k,JSON.stringify(v));return true}catch{return false}}};
+let st=[],filtre=mem.get('filtre','tout'),favs=new Set(mem.get('favs',[])),sel=null,direct=false,bloque=false,occupe=false,pts=new Map(),cadre=false,quand=null;
+// Historique : des paliers [minute de début, vélos, places, électriques, mécaniques, minute de fin, 1 si coupure avant],
+// gardés un an : les 7 derniers jours dans localStorage, le reste dans une archive IndexedDB. Une valeur stable prolonge le palier au lieu d'ajouter une ligne.
+const PAS=6e4,AN=525600,MOIS=40320,DETAIL=10080,MAXI=20,CHOIX=[1,2,5,10,15,30,60],cren=t=>Math.floor(t/PAS),secours={};
+const fin=x=>x[5]??x[0],coupe=(x,av)=>!av||(x.length>5?x[6]===1:x[0]-fin(av)>15);
+// Les anciens relevés étaient datés en créneaux de 5 minutes
+const conv=x=>x[0]<1e7?[x[0]*5,...x.slice(1)]:x;
+let inter=mem.get('inter',1);if(!CHOIX.includes(inter))inter=1;
+let suivi=new Set(mem.get('suivi',[])),duree=[1,6,24,168,672,8760].includes(mem.get('duree',24))?mem.get('duree',24):24,essai=0,dernier=0,plein=false;
+let arch={},archOK=true,archSale=false,archFich=true,archMin=0; // archive : relevés de plus de 7 jours, par station
+const rec=id=>{const m=cren(Date.now())-AN;return (secours[id]||mem.get('h.'+id,[])).map(conv).filter(x=>fin(x)>m)};
+const hist=id=>{const A=arch[id],R=rec(id);if(!A?.length)return R;const f=fin(A[A.length-1]);return A.concat(R.filter(x=>x[0]>f))};
+// Un relevé gardé par quart d'heure au-delà de 7 jours, puis par heure au-delà de 4 semaines
+function alleger(h){
+  const m=cren(Date.now()),o=[];
+  for(const x of h){const p=o[o.length-1];
+    const T=fin(x)<m-MOIS?60:15;
+    if(p&&fin(x)<m-DETAIL&&x[1]!=null&&p[1]!=null&&!coupe(x,p)&&Math.floor(p[0]/T)===Math.floor(x[0]/T))o[o.length-1]=[p[0],p[1],p[2],p[3]??null,p[4]??null,fin(x),coupe(p,o[o.length-2])?1:0];
+    else o.push(x)}
+  return o;
+}
+// Sépare un historique complet entre l'archive et les relevés récents
+function ranger(id,h){
+  const l=cren(Date.now())-DETAIL,A=h.filter(x=>fin(x)<l);
+  if(archOK){if(A.length||arch[id]){arch[id]=alleger(A);archSale=archFich=true}garder(id,h.filter(x=>fin(x)>=l))}
+  else garder(id,alleger(h.filter(x=>fin(x)>cren(Date.now())-MOIS)));
+}
+function garder(id,h){if(mem.set('h.'+id,h))delete secours[id];else{secours[id]=h;plein=true}}
+// Somme de toutes les stations ouvertes, enregistrée comme une station à part
+const RES='_reseau',noms5={[RES]:'Ensemble des stations'};
+function reseau(){
+  const O=st.filter(s=>!s.ferme);if(!O.length)return null;
+  const som=k=>O.reduce((a,s)=>a+(s[k]||0),0),det=O.some(s=>s.el!=null&&s.me!=null);
+  return{id:RES,nom:noms5[RES],v:som('v'),pl:som('pl'),el:det?som('el'):null,me:det?som('me'):null,cap:som('cap'),n:O.length};
+}
+const etatDe=id=>id===RES?reseau():st.find(x=>x.id===id);
+function relever(t){
+  const c=cren(t);suivi=new Set(mem.get('suivi',[...suivi]));
+  for(const s of [...st.filter(s=>suivi.has(s.id)),reseau()]){
+    if(!s)continue;const h=rec(s.id),d=h[h.length-1];if(d&&Math.floor(c/inter)<=Math.floor(fin(d)/inter))continue;
+    const n=s.ferme?[null,null,null,null]:[s.v,s.pl,s.el,s.me],trou=!d||c-fin(d)>2*inter+2;
+    if(!trou&&n.every((v,i)=>v===(d[i+1]??null)))h[h.length-1]=[d[0],...n,c,coupe(d,h[h.length-2])?1:0];
+    else h.push([c,...n,c,trou?1:0]);
+    garder(s.id,h)}
+  dernier=c;sauver(true);
+}
+try{for(const k of Object.keys(localStorage))if(k.startsWith('velov.h.')){const id=k.slice(8),h=rec(id);h.length?garder(id,h):localStorage.removeItem(k)}}catch{}
+// Sauvegarde : le fichier historique-velov.json, dans un dossier choisi par l'utilisateur (Chrome, Edge) ou en copie téléchargée
+const FICHIER='historique-velov.json',ARCHIVE='historique-velov-archive.json',cadreExt=self!==top,natif=!!self.showDirectoryPicker;
+let dos=null,etatS='aucun',lueS=false,minS=0,file=Promise.resolve(),quandS=null,fichS=FICHIER;
+const idb=f=>new Promise((ok,ko)=>{const o=indexedDB.open('velov',1);o.onupgradeneeded=()=>o.result.createObjectStore('k');o.onerror=()=>ko(o.error);
+  o.onsuccess=()=>{const t=o.result.transaction('k','readwrite'),q=f(t.objectStore('k'));t.oncomplete=()=>{o.result.close();ok(q.result)};t.onerror=()=>ko(t.error)}});
+function ids(){const I=new Set(Object.keys(secours));try{for(const k of Object.keys(localStorage))if(k.startsWith('velov.h.'))I.add(k.slice(8))}catch{}return[...I]}
+const lireArch=()=>idb(o=>o.get('arch'));
+async function sauverArch(){if(!archSale||!archOK)return;archSale=false;try{await idb(o=>o.put(arch,'arch'))}catch{archSale=true;throw Error('archive')}}
+// Déplace vers l'archive les relevés de plus de 7 jours, et ne les retire du stockage courant qu'une fois l'archive écrite
+async function archiver(){
+  archMin=cren(Date.now());const l=archMin-DETAIL,L=ids();
+  if(!archOK){for(const id of L)garder(id,alleger(rec(id).filter(x=>fin(x)>archMin-MOIS)));return}
+  try{
+    if(!archSale)arch=await lireArch()||arch; // un autre onglet a pu l'enrichir
+    for(const id of L){const A=arch[id]||[],f=A.length?fin(A[A.length-1]):0,v=rec(id).filter(x=>fin(x)<l&&x[0]>f);if(v.length){arch[id]=A.concat(v);archSale=true}}
+    if(archSale)for(const id of Object.keys(arch)){arch[id]=alleger(arch[id].filter(x=>fin(x)>archMin-AN));if(!arch[id].length)delete arch[id]}
+    if(archSale){archFich=true;await sauverArch();for(const id of L)garder(id,rec(id).filter(x=>fin(x)>=l))}
+  }catch{}
+}
+const archPret=(async()=>{
+  try{arch=await lireArch()||{};navigator.storage?.persist?.().catch(()=>{})}catch{archOK=false}
+  await archiver();
+})();
+// quoi : 'recent' (7 derniers jours et réglages), 'archive' ou 'tout'
+function paquet(quoi){
+  const o={};for(const id of new Set([...(quoi==='archive'?[]:ids()),...(quoi==='recent'?[]:Object.keys(arch))])){
+    const h=quoi==='recent'?rec(id):quoi==='archive'?arch[id]:hist(id);if(h?.length)o[id]={nom:st.find(s=>s.id===id)?.nom||noms5[id]||'',releves:h}}
+  return JSON.stringify({programme:'velov-lyon',version:3,contenu:quoi,intervalle_min:inter,depot,colonnes:['debut (minutes depuis 1970, UTC)','velos','places','electriques','mecaniques','fin','1 si coupure avant'],suivies:[...suivi],favoris:[...favs],stations:o});
+}
+// Fusionne un fichier de sauvegarde avec ce que le navigateur a déjà, sans rien écraser
+function fusion(t){
+  const j=JSON.parse(t);if(j?.programme!=='velov-lyon'||typeof j.stations!=='object')throw Error('format');
+  const n=v=>typeof v==='number'&&isFinite(v)?v:null;
+  for(const [id,x] of Object.entries(j.stations)){
+    if(!Array.isArray(x?.releves))continue;noms5[id]=String(x.nom||'');const m=new Map();
+    for(const y of x.releves)if(Array.isArray(y)&&n(y[0])!==null){const z=conv([y[0],n(y[1]),n(y[2]),n(y[3]),n(y[4]),...(n(y[5])!==null?[y[5],y[6]===1?1:0]:[])]);m.set(z[0],z)}
+    for(const y of hist(id)){const z=m.get(y[0]);if(!z||fin(y)>=fin(z))m.set(y[0],y)}
+    const min=cren(Date.now())-AN,h=[];
+    for(let y of [...m.values()].filter(y=>fin(y)>min).sort((a,b)=>a[0]-b[0])){const p=h[h.length-1];if(p&&fin(y)<=fin(p))continue;if(p&&y[0]<=fin(p))y=[fin(p)+1,...y.slice(1,6),0];h.push(y)}
+    if(h.length)ranger(id,h)}
+  suivi=new Set([...suivi,...(Array.isArray(j.suivies)?j.suivies:[]).map(String)].slice(0,MAXI));favs=new Set([...favs,...(Array.isArray(j.favoris)?j.favoris:[]).map(String)]);
+  mem.set('suivi',[...suivi]);mem.set('favs',[...favs]);
+  if(!depot&&bonDepot(j.depot)){depot=j.depot;mem.set('depot',depot);$('gd').value=depot;setTimeout(synchro,0)}
+  if(mem.get('inter',null)===null&&CHOIX.includes(j.intervalle_min))regler(j.intervalle_min);
+}
+async function ecrire(){
+  await archPret;if(etatS!=='actif')return;
+  try{
+    if(!lueS){ // toujours lire avant la première écriture, pour ne jamais écraser un historique existant
+      // le fichier principal d'abord : il porte la liste des stations suivies en cours
+      for(const n of [FICHIER,ARCHIVE]){
+        let f=null;try{f=await(await dos.getFileHandle(n)).getFile()}catch(e){if(e.name!=='NotFoundError')throw e}
+        const t=f?await f.text():'';if(t.trim())try{fusion(t)}catch{etatS='illisible';fichS=n;return afficheS()}}
+      await sauverArch();lueS=true;archFich=true;tout()}
+    const mettre=async(n,t)=>{const w=await(await dos.getFileHandle(n,{create:true})).createWritable();await w.write(t);await w.close()};
+    if(archFich&&archOK){await mettre(ARCHIVE,paquet('archive'));archFich=false}
+    await mettre(FICHIER,paquet('recent'));quandS=Date.now();
+  }catch(e){etatS=e.name==='NotAllowedError'?'attente':'erreur';lueS=false}
+  afficheS();
+}
+function sauver(calme){if(calme&&etatS==='actif'&&lueS&&quandS&&Date.now()-quandS<285000)return;clearTimeout(minS);minS=setTimeout(()=>{if(etatS==='erreur')etatS='actif';file=file.then(ecrire)},300)}
+function afficheS(){
+  $('sauv').hidden=cadreExt||(!natif&&!st.length);$('sc').hidden=!natif||!dos;$('sr').hidden=natif;
+  const n=dos?`« ${dos.name} »`:'';$('si').className=/attente|erreur|illisible/.test(etatS)?'al':'';
+  $('si').textContent=!natif?'Ce navigateur ne peut pas écrire seul dans un dossier. Téléchargez une copie de temps en temps, ou utilisez Chrome ou Edge.':{
+    aucun:'L’historique n’est gardé que dans ce navigateur.',attente:`Sauvegarde en pause : le navigateur demande votre accord pour le dossier ${n}.`,
+    actif:quandS?`Historique enregistré dans ${n} à ${heure(quandS)}.`:`Enregistrement dans ${n}…`,
+    erreur:`Impossible d’écrire dans ${n}. Nouvel essai au prochain relevé.`,illisible:`${fichS} est illisible dans ${n}. Il n’a pas été modifié : déplacez-le ou changez de dossier.`}[etatS];
+  $('sd').textContent=!natif?'Télécharger une copie':etatS==='aucun'?'Choisir un dossier sur ce PC':'Reprendre la sauvegarde';$('sd').hidden=natif&&etatS==='actif';
+}
+async function choisirDossier(){
+  try{dos=await showDirectoryPicker({id:'velov',mode:'readwrite',startIn:'documents'})}catch(e){if(e.name!=='AbortError'){$('si').className='al';$('si').textContent='Le navigateur a refusé ce dossier. Essayez-en un autre.'}return}
+  etatS='actif';lueS=false;quandS=null;try{await idb(o=>o.put(dos,'dossier'))}catch{}afficheS();sauver();
+}
+$('sd').onclick=async()=>{
+  if(!natif){const u=URL.createObjectURL(new Blob([paquet('tout')],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=FICHIER;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000);return}
+  if(etatS==='aucun')return choisirDossier();
+  try{if(await dos.requestPermission({mode:'readwrite'})==='granted'){etatS='actif';lueS=false;sauver()}}catch{}afficheS();
+};
+$('sc').onclick=choisirDossier;$('sr').onclick=()=>$('sf').click();
+$('sf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;let m='Copie reprise.';try{await archPret;fusion(await f.text());await sauverArch().catch(()=>{});tout()}catch{m='Ce fichier n’est pas une sauvegarde de cette page.'}$('si').textContent=m};
+// Relevés faits par GitHub (branche « donnees » du dépôt), pour combler les périodes où cette page est fermée
+const bonDepot=d=>/^[\w-]+\/[\w.-]+$/.test(d||'');
+let depot=mem.get('depot',''),syncT=0,syncE=false;
+if(!bonDepot(depot))depot=location.hostname.endsWith('.github.io')&&location.pathname.split('/')[1]?location.hostname.split('.')[0]+'/'+location.pathname.split('/')[1]:'';
+$('gd').value=depot;$('git').hidden=cadreExt;
+function comblerG(id,P){
+  const l=cren(Date.now())-DETAIL,vieux=P.some(x=>x[0]<l),L=vieux?hist(id):rec(id),G=new Set(P),connus=new Set(L.map(x=>x[0])),o=[];
+  for(let y of [...L,...P.filter(x=>!connus.has(x[0]))].sort((a,b)=>a[0]-b[0])){
+    const p=o[o.length-1],g=G.has(y);if(p&&fin(y)<=fin(p))continue;
+    if(p&&y[0]<=fin(p))y=[fin(p)+1,...y.slice(1,6),0];
+    if(g||G.has(p)){const c=!p||y[0]-fin(p)>60?1:0;
+      if(!c&&g&&G.has(p)&&[1,2,3,4].every(i=>(y[i]??null)===(p[i]??null))){p[5]=fin(y);continue}
+      if(g)y[6]=c;else{y=[y[0],y[1],y[2],y[3]??null,y[4]??null,fin(y),c]}}
+    o.push(y)}
+  vieux?ranger(id,o):garder(id,o);
+}
+async function synchro(){
+  if(syncE||!depot||cadreExt)return;syncE=true;syncT=Date.now();const I=$('gi');
+  try{
+    await archPret;I.className='';I.textContent='Lecture de l’historique GitHub…';
+    const B=`https://raw.githubusercontent.com/${depot}/donnees/`,lit=async f=>{const r=await fetch(B+f,{cache:'no-cache',signal:AbortSignal.timeout(30000)});if(r.status===404)return null;if(!r.ok)throw Error('HTTP '+r.status);return r.text()};
+    const t=await lit('jours.txt');if(t===null)throw Error('absent');
+    const cle=depot+' ',der=mem.get('gitJour',''),dep=der.startsWith(cle)?der.slice(cle.length):'',an=new Date(Date.now()-AN*PAS).toISOString().slice(0,10);
+    const J=t.split(/\s+/).filter(j=>/^\d{4}-\d\d-\d\d$/.test(j)&&j>=dep&&j>=an),M=new Map();let n=0,dm=0;
+    // Première connexion : reprendre aussi une sauvegarde de cette page déposée dans la branche principale
+    if(!dep)for(const f of [FICHIER,ARCHIVE]){
+      const r=await fetch(B.replace('/donnees/','/HEAD/')+f,{cache:'no-cache',signal:AbortSignal.timeout(30000)}).catch(()=>null);if(!r?.ok)continue;
+      const deja=mem.get('suivi',null);try{fusion(await r.text());if(deja){suivi=new Set(deja);mem.set('suivi',deja)}}catch{}}
+    
+    for(let i=0;i<J.length;i+=8)for(const c of await Promise.all(J.slice(i,i+8).map(j=>lit('jours/'+j.replaceAll('-','/')+'.csv'))))for(const l of (c||'').split('\n')){
+      const [m,...S]=l.trim().split(';'),t=+m;if(!/^\d+$/.test(m)||t>cren(Date.now())+5)continue;n++;dm=Math.max(dm,t);
+      for(const x of S){const [id,v]=x.split(':');if(!/^(\d+|_reseau)$/.test(id)||v===undefined)continue;
+        const V=v?v.split(',').map(num):[];if(!M.has(id))M.set(id,[]);M.get(id).push([t,V[0]??null,V[1]??null,V[2]??null,V[3]??null,t,0])}}
+    if(mem.get('suivi',null)===null&&M.size){suivi=new Set([...M.keys()].filter(i=>i!==RES).slice(0,MAXI));mem.set('suivi',[...suivi])}
+    for(const [id,P] of M)comblerG(id,P);
+    await sauverArch().catch(()=>{});if(J.length)mem.set('gitJour',cle+J[J.length-1]);
+    const abs=[...suivi].filter(i=>!M.has(i)).length;
+    I.textContent=dm?`Relevé GitHub le plus récent : ${heure(dm*PAS)}.${abs?` ${pl(abs,'station')} suivie${abs>1?'s':''} ici ne ${abs>1?'sont':'l’est'} pas sur GitHub : mettez à jour stations.txt.`.replace('ne l’est pas','n’est pas'):''}`:'Aucun relevé GitHub pour le moment.';
+    sauver(true);tout();
+  }catch(e){I.className='al';I.textContent=e.message==='absent'?`Aucun relevé trouvé dans « ${depot} ». Vérifiez le nom, que le dépôt est public et qu’un premier relevé a été fait.`:'GitHub est injoignable. Nouvel essai dans quelques minutes.'}
+  syncE=false;
+}
+$('gc').onclick=()=>{
+  const d=$('gd').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/(\.git)?\/?$/,'');
+  if(!d){depot='';mem.set('depot','');$('gi').className='';$('gi').textContent='Déconnecté. L’historique déjà récupéré est conservé.';return}
+  if(!bonDepot(d)){$('gi').className='al';$('gi').textContent='Écrivez le dépôt sous la forme compte/depot.';return}
+  depot=d;$('gd').value=d;mem.set('depot',d);sauver();synchro()};
+$('gl').onclick=async e=>{const b=e.target;
+  try{await navigator.clipboard.writeText([...suivi].map(i=>i+' '+nomDe(i)).join('\n')+'\n');b.textContent=suivi.size?'Copié, à coller dans stations.txt':'Aucune station suivie'}catch{b.textContent='Copie refusée par le navigateur'}
+  setTimeout(()=>b.textContent='Copier la liste des stations',4000)};
+async function reprise(){
+  await archPret;tout();
+  if(natif&&!cadreExt)try{dos=await idb(o=>o.get('dossier'))||null;if(dos){etatS=await dos.queryPermission({mode:'readwrite'})==='granted'?'actif':'attente';sauver()}}catch{dos=null}
+  afficheS();
+}
+const num=v=>v===''||v==null||isNaN(+v)?null:+v;
+
+function csv(t){
+  const sep=(t.split('\n',1)[0].match(/;/g)||[]).length>3?';':',',L=[];let r=[],c='',q=false;
+  for(let i=0;i<t.length;i++){const x=t[i];
+    if(q){if(x==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=x}
+    else if(x==='"')q=true;else if(x===sep){r.push(c);c=''}
+    else if(x==='\n'){r.push(c.replace(/\r$/,''));L.push(r);r=[];c=''}else c+=x}
+  if(c||r.length){r.push(c);L.push(r)}
+  const h=(L.shift()||[]).map(x=>x.trim().toLowerCase());
+  return L.map(l=>Object.fromEntries(h.map((k,i)=>[k,l[i]])));
+}
+function lire(t){
+  t=t.replace(/^\uFEFF/,'').trim();let R;
+  if(t[0]==='{'||t[0]==='['){const j=JSON.parse(t);R=(j.features||j.values||j).map(f=>f.properties?{...f.properties,_g:f.geometry?.coordinates}:f)}
+  else R=csv(t);
+  const S=R.map(p=>{
+    const js=x=>{if(typeof x!=='string')return x;try{return JSON.parse(x)}catch{try{return JSON.parse(x.replace(/'/g,'"'))}catch{return null}}};
+    const m=[p.total_stands,p.main_stands].map(js).find(x=>x?.availabilities);
+    const a=m?.availabilities||{};
+    return{id:String(p.number??p.idstation??p.name),nom:String(p.name||'Station').replace(/^\d+\s*-\s*/,''),adr:p.address||'',com:p.commune||'',
+      lat:num(p.lat)??num(p._g?.[1]),lng:num(p.lng)??num(p._g?.[0]),v:num(p.available_bikes)??0,pl:num(p.available_bike_stands)??0,
+      cap:num(m?.capacity)||num(p.bike_stands),el:num(a.electricalBikes),me:num(a.mechanicalBikes),ferme:/clos|ferm/i.test(p.status||''),h:(String(p.last_update||'').match(/[T ](\d\d:\d\d)/)||[])[1]}
+  }).filter(s=>s.lat&&s.lng);
+  if(!S.length||!R.some(p=>num(p.available_bikes)!==null))throw Error('format');
+  return S.sort((a,b)=>a.nom.localeCompare(b.nom,'fr'));
+}
+
+let carte=null,couche,noms;
+if(window.L){
+  carte=L.map('carte',{zoomSnap:.5}).setView([45.757,4.85],12.5);
+  carte.attributionControl.setPrefix('').addAttribution("Stations : Métropole de Lyon, JCDecaux");
+  noms=L.layerGroup().addTo(carte);couche=L.layerGroup().addTo(carte);
+  const fond=L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',{maxZoom:19});
+  // Les noms de communes ne servent que si le fond de carte ne charge pas
+  fond.on('tileload',()=>{if(carte.hasLayer(noms)){carte.removeLayer(noms);carte.attributionControl.addAttribution('Fond : IGN')}}).addTo(carte);
+  const z=()=>$('carte').classList.toggle('loin',carte.getZoom()<14);
+  carte.on('zoomend',()=>{z();points()});z();
+  new ResizeObserver(()=>carte.invalidateSize()).observe($('carte'));
+}
+const cls=s=>'pt'+(s.ferme?' f':s.v?'':' v'),val=s=>s.ferme?'×':s.v;
+const fmt=n=>n.toLocaleString('fr-FR');
+const pl=(n,u)=>fmt(n)+' '+u+(n>1?'s':'');
+const det=s=>s.ferme?'Station fermée':`${s.v?pl(s.v,'vélo'):'Aucun vélo'}, ${s.pl?pl(s.pl,'place')+' libre'+(s.pl>1?'s':''):'aucune place'}`;
+const bulle=s=>`<b>${esc(s.nom)}</b><br>${esc([s.adr,s.com].filter(Boolean).join(', '))}<br><strong>${det(s)}</strong>`+(s.el!=null&&s.me!=null&&!s.ferme?`<br>${pl(s.me,'mécanique')}, ${pl(s.el,'électrique')}`:'')+(s.h?`<br>Relevé de la station : ${esc(s.h)}`:'');
+function vus(){
+  const m=norm($('q').value).split(/\s+/).filter(Boolean);
+  return st.filter(s=>(filtre==='tout'||(filtre==='velo'&&s.v&&!s.ferme)||(filtre==='vide'&&(!s.v||s.ferme))||(filtre==='place'&&s.pl&&!s.ferme)||(filtre==='fav'&&favs.has(s.id))||(filtre==='suivi'&&suivi.has(s.id)))&&m.every(x=>norm(s.nom+' '+s.adr+' '+s.com).includes(x)));
+}
+function points(){
+  if(!carte)return;const pop=pts.get(sel)?.isPopupOpen();couche.clearLayers();pts.clear();
+  const d=carte.getZoom()<14?13:30;
+  for(const s of vus()){
+    const m=L.marker([s.lat,s.lng],{icon:L.divIcon({className:cls(s)+(s.id===sel?' sel':''),iconSize:[d,d],html:String(val(s))}),title:s.nom+' : '+det(s),alt:s.nom,riseOnHover:true}).bindPopup(bulle(s),{autoPan:false}).on('click',()=>choisir(s.id));
+    couche.addLayer(m);pts.set(s.id,m)}
+  if(pop)pts.get(sel)?.openPopup();
+}
+function communes(){
+  if(!carte)return;noms.clearLayers();const G={};
+  for(const s of st)if(s.com)(G[s.com]??=[]).push(s);
+  const moy=(g,k)=>g.reduce((a,s)=>a+s[k],0)/g.length;
+  for(const [n,g] of Object.entries(G))if(g.length>5)L.marker([moy(g,'lat'),moy(g,'lng')],{interactive:false,keyboard:false,zIndexOffset:9999,icon:L.divIcon({className:'',html:`<div class="com">${esc(n)}</div>`,iconSize:[0,0]})}).addTo(noms);
+}
+function liste(){
+  for(const b of $('filtres').children)b.setAttribute('aria-pressed',b.dataset.f===filtre);
+  const V=vus().sort((a,b)=>favs.has(b.id)-favs.has(a.id));
+  $('liste').innerHTML=V.length?V.map(s=>`<li class="${s.id===sel?'on':''}" data-id="${esc(s.id)}"><button class="s"><span class="${cls(s)}" aria-hidden="true">${val(s)}</span><span><strong>${esc(s.nom)}</strong><small>${det(s)}${suivi.has(s.id)?' <span class="suivi">Suivie</span>':''}</small></span></button><button class="fav" aria-pressed="${favs.has(s.id)}" aria-label="Favori : ${esc(s.nom)}"><svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.8 6.2.9-4.500 4.400 1 6.300-5.500-3-5.500 3 1-6.300L3 9.700l6.200-.9z"/></svg></button></li>`).join(''):`<li class="rien">${!st.length?'Les stations s’afficheront ici une fois les données chargées.':filtre==='fav'&&!favs.size?'Aucun favori. Touchez l’étoile d’une station pour la garder ici.':filtre==='suivi'&&!suivi.size?'Aucune station suivie. Choisissez une station, puis « Suivre l’historique ».':'Aucune station ne correspond.'}</li>`;
+}
+const dit=n=>n===1?'minutes':n===60?'heures':n+' minutes';
+function regler(n){inter=n;mem.set('inter',n);$('inter').value=n}
+$('inter').innerHTML=CHOIX.map(n=>`<option value="${n}">${n===60?'1 heure':pl(n,'minute')}</option>`).join('');$('inter').value=inter;$('pas').hidden=cadreExt;
+$('inter').onchange=e=>{regler(+e.target.value);sauver();fiche();veille()};
+function fiche(){
+  const s=st.find(x=>x.id===sel);$('fiche').hidden=!s;if(!s)return;
+  const on=suivi.has(sel),h=hist(sel);$('fn').textContent=s.nom;$('hist').hidden=!h.length;$('copier').hidden=$('effacer').hidden=!h.length;
+  $('suivre').textContent=on?'Arrêter le suivi':'Suivre l’historique';$('suivre').className=on?'':'non';
+  $('suivre').disabled=!on&&suivi.size>=MAXI;$('effacer').textContent='Effacer';$('copier').textContent='Copier les relevés';
+  $('fi').textContent=plein?'Ce navigateur refuse d’enregistrer : l’historique sera perdu à la fermeture.':!on&&suivi.size>=MAXI?`Limite de ${MAXI} stations suivies atteinte.`:
+    (h.length?`Premier relevé : ${heure(h[0][0]*PAS)}. `:'')+(on?(direct?`Un relevé toutes les ${dit(inter)} tant que cette page reste ouverte.`:'Un relevé à chaque fichier importé.'):h.length?'Suivi arrêté.':`Les vélos mécaniques, électriques et les places seront notés toutes les ${dit(inter)} et gardés ${archOK?'un an':'4 semaines'}.`);
+  boutons('h');tracer();
+}
+let G=null,masque=new Set(mem.get('masque',[]));
+// i : position dans le relevé. « tot » ne sert que pour les relevés sans détail électrique / mécanique
+const SERIES=[{k:'me',n:'Mécaniques',i:4,c:'--c-me'},{k:'el',n:'Électriques',i:3,c:'--c-el'},{k:'pl',n:'Places libres',i:2,c:'--c-pl',t:'5 4'},{k:'tot',n:'Vélos, sans détail',i:1,c:'--mut',t:'1 4'}];
+const lu=(x,q)=>q.k==='tot'?(x[3]==null?x[1]:null):x[q.i]??null;
+const trait=q=>`stroke="var(${q.c})" stroke-width="2" stroke-linejoin="round"${q.t?` stroke-dasharray="${q.t}"`:' stroke-linecap="round"'}`;
+// Superposition : 'non' (fil du temps), 'jour' (un trait par jour) ou 'sem' (un trait par semaine), sur une seule mesure
+const METR=[...SERIES.slice(0,3).map(q=>({...q,t:''})),{k:'v',n:'Tous les vélos',i:1,c:'--c-me'}],MODES=[['non','Au fil du temps'],['jour','Superposer les jours'],['sem','Superposer les semaines']];
+let mode=mem.get('mode','non'),mes=mem.get('mes','v'),durS=mem.get('durS',7),durW=mem.get('durW',4);
+if(![7,28,90].includes(durS))durS=7;if(![4,12,52].includes(durW))durW=4;
+if(!MODES.some(m=>m[0]===mode))mode='non';if(!METR.some(q=>q.k===mes))mes='v';
+function boutons(z){
+  $(z+'m').innerHTML=MODES.map(([k,n])=>`<button data-m="${k}" aria-pressed="${k===mode}">${n}</button>`).join('');
+  const P=mode==='non'?[[1,'1 h'],[6,'6 h'],[24,'24 h'],[168,'7 jours'],[672,'4 semaines'],[8760,'1 an']]:mode==='jour'?[[7,'7 derniers jours'],[28,'4 semaines'],[90,'3 mois']]:[[4,'4 semaines'],[12,'3 mois'],[52,'1 an']];
+  $(z+'d').innerHTML=P.map(([k,n])=>`<button data-d="${k}" aria-pressed="${k===(mode==='non'?duree:mode==='jour'?durS:durW)}">${n}</button>`).join('');
+}
+function regle(e){
+  const b=e.target.closest('[data-k],[data-d],[data-m]');if(!b)return;const {k,d,m}=b.dataset,z=b.parentNode.id;
+  if(m){mode=m;mem.set('mode',m)}
+  else if(d){if(mode==='non'){duree=+d;mem.set('duree',duree)}else if(mode==='jour'){durS=+d;mem.set('durS',durS)}else{durW=+d;mem.set('durW',durW)}}
+  else if(mode!=='non'){mes=k;mem.set('mes',k)}
+  else{masque.has(k)?masque.delete(k):masque.add(k);mem.set('masque',[...masque])}
+  fiche();vue();$(z)?.querySelector(m?`[data-m=${m}]`:d?`[data-d="${d}"]`:`[data-k=${k}]`)?.focus();
+}
+// Début de la fenêtre affichée ; en superposition, toujours à minuit (ou lundi minuit), heure locale
+function debut(){
+  if(mode==='non')return Date.now()-duree*36e5;
+  const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(mode==='jour'?durS-1:(d.getDay()+6)%7+7*(durW-1)));return +d;
+}
+const tracees=h=>mode==='non'?presentes(h).filter(q=>!masque.has(q.k)):METR.filter(q=>q.k===mes);
+const cle=(t,a)=>`<span class="cle"><svg viewBox="0 0 22 10" aria-hidden="true"><path d="M1 5H21" fill="none" ${a}/></svg>${t}</span>`;
+const legende=(S,f)=>mode!=='non'?legendeS(S):S.map(q=>{const v=f&&lu(f,q);return `<button data-k="${q.k}" aria-pressed="${!masque.has(q.k)}"><svg viewBox="0 0 22 10" aria-hidden="true"><path d="M1 5H21" fill="none" ${trait(q)}/></svg>${q.n}${v==null?'':` <b>${fmt(v)}</b>`}</button>`}).join('');
+function legendeS(S){
+  const c=`var(${METR.find(q=>q.k===mes).c})`,j=mode==='jour';
+  return S.map(q=>`<button class="ch" data-k="${q.k}" aria-pressed="${q.k===mes}">${q.n}</button>`).join('')+'<span style="flex-basis:100%"></span>'+
+    cle(j?'Aujourd’hui':'Cette semaine',`stroke="${c}" stroke-width="3"`)+cle(j?'Jours précédents':'Semaines précédentes',`stroke="${c}" stroke-width="1.3" opacity=".45"`)+cle('Moyenne des précédents',`stroke="var(--c-mo)" stroke-width="2.5" stroke-dasharray="6 3"`);
+}
+const surAn=()=>mode==='non'&&duree>672;
+const dansPeriode=id=>{const d=debut(),h=hist(id).filter(x=>fin(x)*PAS>=d-PAS);return surAn()?parJour(h):h};
+// Sur un an, une valeur par jour : la moyenne pondérée par la durée de chaque palier
+function parJour(h){
+  const J=new Map();
+  for(const x of h){if(x[1]==null)continue;
+    for(let a=x[0],n=0;a<=fin(x)&&n<400;n++){
+      const d=new Date(a*PAS);d.setHours(0,0,0,0);const j=d/PAS;d.setDate(d.getDate()+1);const b=Math.min(fin(x)+1,d/PAS),p=b-a;
+      const z=J.get(j)||J.set(j,{f:d/PAS-1,s:[0,0,0,0],p:[0,0,0,0]}).get(j);
+      for(let i=0;i<4;i++){const v=x[i+1];if(v!=null){z.s[i]+=v*p;z.p[i]+=p}}a=b}}
+  let av=null;const m=cren(Date.now());
+  return[...J].sort((a,b)=>a[0]-b[0]).map(([j,z])=>{const c=av!==null&&j-av<=121?0:1;av=z.f;return[j,...z.s.map((v,i)=>z.p[i]?Math.round(v/z.p[i]*10)/10:null),Math.min(z.f,m),c]});
+}
+const presentes=h=>(mode==='non'?SERIES:METR).filter(q=>h.some(x=>lu(x,q)!=null));
+// Capacité de la station ; à défaut (données pas encore chargées), le plus grand total vélos + places relevé
+const capDe=id=>{const s=etatDe(id);return s?.cap||Math.max(0,...hist(id).map(x=>(x[1]||0)+(x[2]||0)))||null};
+const sommet=(h,cap)=>Math.max(4,cap||0,...tracees(h).flatMap(q=>h.map(x=>lu(x,q)||0)));
+function tracer(){
+  $('tip').hidden=true;G=null;if(!$('g').clientWidth||!sel)return;
+  const h=dansPeriode(sel);$('leg').innerHTML=legende(presentes(h),h[h.length-1]);const cap=capDe(sel);G=dessiner($('g'),h,sommet(h,cap),cap);
+}
+// Valeur à l'instant t (ms) : palier en cours, ou palier précédent s'il n'y a pas eu de coupure
+function valeur(h,q,t){
+  const m=t/PAS;let a=0,b=h.length;while(a<b){const c=(a+b)>>1;h[c][0]<=m?a=c+1:b=c}
+  const x=h[a-1],y=h[a];if(!x)return null;return m<=fin(x)||(y&&!coupe(y,x))?lu(x,q):null;
+}
+const jj=d=>new Date(d).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'}),js=d=>new Date(d).toLocaleDateString('fr-FR',{weekday:'short'});
+function dessiner(svg,h,top,cap){
+  const sup=mode!=='non',P=mode==='jour'?1440:10080,W=svg.clientWidth,H=svg.clientHeight,t1=sup?P*PAS:Date.now(),t0=sup?0:debut(),D=tracees(h),f=h[h.length-1];
+  const dix=10**Math.floor(Math.log10(top/4)),pas=top<=4?1:top<=10?2:top<=20?5:top<=50?10:[1,2,2.5,5,10].find(k=>k*dix>=top/4)*dix,max=Math.ceil(top/pas)*pas;
+  const g=max>=1000?48:26,X=t=>g+Math.max(0,(t-t0)/(t1-t0))*(W-g-6),Y=v=>H-40-v/max*(H-62);let o='';
+  for(let v=0;v<=max;v+=max/pas>4?pas*2:pas)o+=`<line x1="${g}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${g-7}" y="${Y(v)+4}" text-anchor="end">${fmt(v)}</text>`;
+  const txt=(x,y,t,a)=>`<text x="${x}" y="${y}" text-anchor="${a||(x<g+16?'start':'middle')}">${t}</text>`;
+  if(sup)return superposer(svg,h,D[0],{W,H,g,X,Y,P,cap,o,txt});
+  // Axe : l'heure en haut, la date en dessous au premier repère de chaque jour
+  const an=duree>672,q=duree>168?10080:duree>24?1440:duree>6?360:duree>1?120:15,d=new Date(t0),dates=[];d.setSeconds(0,0);
+  if(an){d.setHours(0,0);d.setMonth(d.getMonth()+1,1)}else if(duree>24){d.setHours(24,0);if(duree>168)d.setDate(d.getDate()+(8-d.getDay())%7)}else if(duree>1){d.setMinutes(0);d.setHours((Math.floor(d.getHours()*60/q)+1)*q/60)}else d.setMinutes((Math.floor(d.getMinutes()/q)+1)*q);
+  while(+d<t1){const x=X(+d);
+    if(x<W-22){
+      if(an){if(W>620||d.getMonth()%2===0)o+=txt(x,H-22,d.toLocaleDateString('fr-FR',{month:'short'}));if(!dates.length||!d.getMonth())dates.push({x,t:d.getFullYear()})}
+      else o+=txt(x,H-22,duree>24?js(d):duree>1?d.getHours()+' h':d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}));
+      if(an);else if(duree>24)o+=txt(x,H-5,jj(d));
+      else if(dates.at(-1)?.j!==jj(d)){const l=x<g+16?x:x-32;if(dates.length&&dates.at(-1).fin>l)dates.pop();dates.push({j:jj(d),x,fin:l+70,t:js(d)+' '+jj(d)})}}
+    an?d.setMonth(d.getMonth()+1):q>=1440?d.setDate(d.getDate()+q/1440):d.setMinutes(d.getMinutes()+q)}
+  o+=dates.map(z=>txt(z.x,H-5,z.t)).join('');
+  // La ligne s'interrompt quand des relevés manquent (page fermée, ordinateur en veille) ou que la station est fermée
+  for(const q of D){
+    let L='',av=null;for(const x of h){const v=lu(x,q);if(v!=null){const a=X(x[0]*PAS).toFixed(1),b=Y(v).toFixed(1);L+=(av&&!coupe(x,av)?`H${a}V${b}`:`M${a},${b}h.1`)+(fin(x)>x[0]?`H${X(fin(x)*PAS).toFixed(1)}`:'');av=x}else av=null}
+    o+=`<path d="${L}" fill="none" ${trait(q)}/>`;
+    if(f&&lu(f,q)!=null)o+=`<circle cx="${X(fin(f)*PAS)}" cy="${Y(lu(f,q))}" r="4.5" fill="var(${q.c})" stroke="var(--soft)" stroke-width="2"/>`;
+  }
+  o+=ligneCap(cap,g,W,Y);
+  svg.innerHTML=o+`<line class="vis" y1="8" y2="${H-40}" stroke="var(--ink)" visibility="hidden"/>`;return{h,X,W,D,g,t0,t1};
+}
+const ligneCap=(cap,g,W,Y)=>cap?`<line x1="${g}" x2="${W}" y1="${Y(cap)}" y2="${Y(cap)}" stroke="var(--ink)" stroke-width="1.5"/><text x="${W-2}" y="${Y(cap)-6}" text-anchor="end" style="fill:var(--ink);font-weight:600">Capacité : ${fmt(cap)}</text>`:'';
+function superposer(svg,h,q,{W,H,g,X,Y,P,cap,o,txt}){
+  const jour=P===1440,pas=jour?1:7,L=[];
+  for(const d=new Date(debut());+d<=Date.now();){const a=+d;d.setDate(d.getDate()+pas);L.push({a,b:+d})}
+  // Position selon l'heure affichée à l'horloge, pour rester juste aux changements d'heure
+  const pos=t=>{const d=new Date(t);return(jour?0:(d.getDay()+6)%7*1440)+d.getHours()*60+d.getMinutes()},quandP=(l,m)=>new Date(l.a).setMinutes(m);
+  o+=jour?[0,6,12,18].map(k=>txt(X(k*60*PAS),H-22,k+' h')).join(''):[0,1,2,3,4,5,6].map(k=>txt(X((k+.5)*1440*PAS),H-22,js(L[0].a+(k+.5)*864e5),'middle')).join('');
+  const n=L.length-1;
+  L.forEach((l,i)=>{
+    let c='',av=null;
+    for(const x of h){const a=Math.max(x[0]*PAS,l.a),b=Math.min(fin(x)*PAS,l.b),v=lu(x,q);if(x[0]*PAS>=l.b)break;if(fin(x)*PAS<l.a)continue;if(v==null){av=null;continue}
+      const xa=X(pos(a)*PAS).toFixed(1),y=Y(v).toFixed(1);c+=(av&&!coupe(x,av)?`H${xa}V${y}`:`M${xa},${y}h.1`)+(b>a?`H${X((b===l.b?P:pos(b))*PAS).toFixed(1)}`:'');av=x}
+    l.vu=!!c;l.c=c});
+  o+=L.slice(0,n).map(l=>`<path d="${l.c}" fill="none" stroke="var(${q.c})" stroke-width="1.3" opacity="${n>28?.13:n>7?.22:.38}"/>`).join('');
+  const moyA=m=>{const V=L.slice(0,n).map(l=>valeur(h,q,quandP(l,m))).filter(v=>v!=null);return V.length>1?V.reduce((a,b)=>a+b)/V.length:null};
+  let mo='',ok=false;for(let m=0,k=jour?15:60;m<=P;m+=k){const v=moyA(Math.min(m,P-1));if(v==null){ok=false;continue}mo+=(ok?'L':'M')+X(m*PAS).toFixed(1)+','+Y(v).toFixed(1);ok=true}
+  o+=`<path d="${L[n].c}" fill="none" stroke="var(${q.c})" stroke-width="2.6" stroke-linejoin="round"/><path class="moy" d="${mo}" fill="none" stroke="var(--c-mo)" stroke-width="2.4" stroke-dasharray="6 3"/>`+ligneCap(cap,g,W,Y);
+  const vus=L.slice(0,n).filter(l=>l.vu).length;
+  o+=txt(g,H-5,vus?`${pl(vus,jour?'jour':'semaine')} précédent${jour?'':'e'}${vus>1?'s':''}, depuis le ${jj(L.find(l=>l.vu).a)}`:`Rien à superposer avant ${jour?'demain':'lundi prochain'}`,'start');
+  svg.innerHTML=o+`<line class="vis" y1="8" y2="${H-40}" stroke="var(--ink)" visibility="hidden"/>`;
+  const nom=(l,i)=>i===n?(jour?'Aujourd’hui':'Cette semaine'):jour?js(l.a)+' '+jj(l.a):'Sem. du '+jj(l.a);
+  return{h,X,W,g,t0:0,t1:P*PAS,lire(m){
+    m=Math.round(Math.max(0,Math.min(P-1,m)));const M=moyA(m),hh=[m/60%24|0,m%60].map(z=>String(z).padStart(2,'0')).join(':');
+    const V=L.map((l,i)=>[nom(l,i),valeur(h,q,quandP(l,m))]).filter(z=>z[1]!=null).reverse().slice(0,6);
+    return{px:X(m*PAS),t:[`${jour?'':js(quandP(L[0],m))+' '}${hh}, ${q.n.toLowerCase()}`,...V.map(z=>`${z[0]} : ${fmt(z[1])}`),...(M==null?[]:[`Moyenne : ${M.toLocaleString('fr-FR',{maximumFractionDigits:1})}`])].join('\n')}}};
+}
+const instant=(G,svg,e)=>(G.t0+(e.clientX-svg.getBoundingClientRect().left-G.g)/(G.W-G.g-6)*(G.t1-G.t0))/PAS;
+function pointer(G,svg,t,sous){
+  if(!G?.h.length)return;
+  if(G.lire){const z=G.lire(sous),v=svg.querySelector('.vis');v.setAttribute('x1',z.px);v.setAttribute('x2',z.px);v.setAttribute('visibility','visible');t.textContent=z.t;return placer(G,t,z.px)}
+  const loin=y=>Math.max(y[0]-sous,sous-fin(y),0);
+  const m=G.h.reduce((a,b)=>loin(b)<loin(a)?b:a),mn=Math.round(Math.max(m[0],Math.min(fin(m),sous))),px=G.X(mn*PAS),v=svg.querySelector('.vis');
+  v.setAttribute('x1',px);v.setAttribute('x2',px);v.setAttribute('visibility','visible');
+  t.textContent=`${new Date(mn*PAS).toLocaleString('fr-FR',{weekday:'short',day:'numeric',month:'short',...(surAn()?{year:'numeric'}:{hour:'2-digit',minute:'2-digit'})})}${surAn()?', moyenne du jour':''}${m[1]==null?' : fermée':''}`+(m[1]==null?'':G.D.filter(q=>lu(m,q)!=null).map(q=>`\n${q.n} : ${fmt(lu(m,q))}`).join(''));
+  placer(G,t,px);
+}
+function placer(G,t,px){t.hidden=false;t.style.left=(px+12+t.offsetWidth<G.W?px+12:Math.max(0,px-12-t.offsetWidth))+'px'}
+const lacher=(svg,t)=>{t.hidden=true;svg.querySelector('.vis')?.setAttribute('visibility','hidden')};
+$('g').onpointermove=e=>{if(G)pointer(G,$('g'),$('tip'),instant(G,$('g'),e))};
+$('g').onpointerleave=()=>lacher($('g'),$('tip'));
+
+// Vue d'ensemble : un petit graphique par station suivie, avec un repère de temps commun
+let ouverte=false,commune=mem.get('commune',true),cartes=[];
+const nomDe=id=>id===RES?noms5[RES]:st.find(s=>s.id===id)?.nom||noms5[id]||'Station '+id;
+function vue(){
+  if(!ouverte)return;
+  const N=suivi.size,I=[RES,...[...suivi].sort((a,b)=>nomDe(a).localeCompare(nomDe(b),'fr'))],Hs=I.map(dansPeriode);
+  boutons('v');
+  $('ve').setAttribute('aria-pressed',commune);$('ve').hidden=N<2;
+  const pause=/attente|illisible/.test(etatS);$('vi').className=pause?'al':'';
+  $('vi').textContent=!N?'Aucune station suivie. Revenez à la carte, choisissez une station, puis « Suivre l’historique ».':pause?'La sauvegarde dans votre dossier est en pause. Revenez à la carte pour la reprendre.':`${pl(N,'station')} suivie${N>1?'s':''}. ${mode==='non'?'Survolez une courbe pour comparer toutes les stations '+(surAn()?'le même jour. Chaque point est la moyenne d’une journée.':'à la même heure.'):'Choisissez la mesure à superposer. La moyenne apparaît à partir de deux '+(mode==='jour'?'jours précédents.':'semaines précédentes.')}`;
+  $('vl').innerHTML=legende((mode==='non'?SERIES:METR).filter(q=>Hs.some(h=>h.some(x=>lu(x,q)!=null))));
+  if(cartes.map(c=>c.id).join()!==I.join()){
+    $('vg').innerHTML=I.map(id=>`<article${id===RES?' class="res"':''}><h2>${id===RES?'<span></span>':'<button title="Voir sur la carte"></button>'}</h2><p></p><div class="gw"><svg role="img"></svg><span class="tip" hidden></span></div></article>`).join('');
+    cartes=I.map((id,i)=>{const a=$('vg').children[i];return{id,a,svg:a.querySelector('svg'),tip:a.querySelector('.tip'),G:null}});
+    for(const c of cartes){
+      if(c.id!==RES)c.a.querySelector('button').onclick=()=>{montrer(false);if(st.some(s=>s.id===c.id)){filtre='suivi';$('q').value='';tout();choisir(c.id,true)}};
+      c.svg.onpointermove=e=>{if(!c.G)return;const t=instant(c.G,c.svg,e);for(const d of cartes)pointer(d.G,d.svg,d.tip,t)};
+      c.svg.onpointerleave=()=>cartes.forEach(d=>lacher(d.svg,d.tip))}
+  }
+  const caps=I.map(capDe),max=Math.max(4,...Hs.map((h,i)=>i?sommet(h,caps[i]):0));
+  cartes.forEach((c,i)=>{const s=etatDe(c.id),h=Hs[i];c.a.querySelector('h2').firstChild.textContent=nomDe(c.id);
+    c.a.querySelector('p').textContent=!s?'':s.ferme?'Station fermée':(s.el!=null&&s.me!=null?`${pl(s.me,'mécanique')}, ${pl(s.el,'électrique')}, `:pl(s.v,'vélo')+', ')+pl(s.pl,'place')+(s.n?`, sur ${pl(s.n,'station')} ouverte${s.n>1?'s':''}. Échelle propre à ce graphique.`:'');
+    c.svg.setAttribute('aria-label',`Vélos et places à ${nomDe(c.id)} au fil du temps`);c.tip.hidden=true;c.G=h.length&&c.svg.clientWidth?dessiner(c.svg,h,commune&&i?max:sommet(h,caps[i]),caps[i]):null;
+    if(!h.length)c.svg.innerHTML='<text x="12" y="28">Aucun relevé sur cette période</text>'});
+}
+function montrer(o){
+  ouverte=o;$('vue').hidden=!o;document.querySelector('main').hidden=o;$('bv').textContent=o?'Retour à la carte':'Toutes les courbes';$('bv').setAttribute('aria-pressed',o);
+  if((location.hash==='#courbes')!==o)try{o?location.hash='courbes':history.replaceState(null,'',location.pathname+location.search)}catch{}
+  vue();
+}
+$('bv').onclick=()=>montrer(!ouverte);addEventListener('hashchange',()=>{const o=location.hash==='#courbes';if(o!==ouverte)montrer(o)});
+$('vb').onclick=regle;
+$('ve').onclick=()=>{commune=!commune;mem.set('commune',commune);vue()};
+const rv=new ResizeObserver(vue);rv.observe($('vb'));
+const rg=new ResizeObserver(tracer);rg.observe($('gw'));
+$('hist').onclick=regle;
+$('fx').onclick=()=>{sel=null;carte?.closePopup();tout()};
+$('suivre').onclick=()=>{suivi=new Set(mem.get('suivi',[...suivi]));suivi.has(sel)?suivi.delete(sel):suivi.add(sel);if(!mem.set('suivi',[...suivi]))plein=true;if(quand&&Date.now()-quand<3e5)relever(quand);sauver();tout()};
+$('effacer').onclick=e=>{if(e.target.textContent==='Effacer'){e.target.textContent='Confirmer l’effacement';return}
+  delete secours[sel];if(arch[sel]){delete arch[sel];archSale=archFich=true;sauverArch().catch(()=>{})}try{localStorage.removeItem('velov.h.'+sel)}catch{}sauver();tout()};
+$('copier').onclick=async e=>{const b=e.target,z=n=>String(n).padStart(2,'0');
+  const dt=c=>{const d=new Date(c*PAS);return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`};
+  const L=hist(sel).map(x=>[dt(x[0]),dt(fin(x)),x[1],x[4],x[3],x[2]].map(v=>v??'').join(';'));
+  try{await navigator.clipboard.writeText(['debut;fin;velos;mecaniques;electriques;places',...L].join('\n'));b.textContent='Copié, à coller dans un tableur'}catch{b.textContent='Copie refusée par le navigateur'}};
+function choisir(id,bouge){
+  sel=id;points();fiche();
+  document.querySelectorAll('#liste li').forEach(l=>l.classList.toggle('on',l.dataset.id===id));
+  if(bouge){const s=st.find(x=>x.id===id);carte?.setView([s.lat,s.lng],Math.max(carte.getZoom(),15.5),{animate:false});if(innerWidth<=640)$('zone').scrollIntoView()}
+  else document.querySelector('#liste .on')?.scrollIntoView({block:'nearest'});document.querySelector('aside').scrollTop=0;
+  pts.get(id)?.openPopup();
+}
+const heure=d=>new Date(d).toLocaleString('fr-FR',{...(new Date(d).toDateString()===new Date().toDateString()?{}:{day:'numeric',month:'long',...(new Date(d).getFullYear()===new Date().getFullYear()?{}:{year:'numeric'})}),hour:'2-digit',minute:'2-digit'});
+function tout(){
+  if(st.length){const n=st.filter(s=>s.v&&!s.ferme).length;$('titre').textContent=`${n} stations sur ${st.length} ont au moins un vélo`}
+  const t=$('liste').scrollTop;liste();$('liste').scrollTop=t;points();fiche();vue();
+}
+function recu(S,d){
+  st=S;quand=d;aide(false);afficheS();communes();tout();
+  if(carte&&!cadre){cadre=true;carte.invalidateSize();const L9=S.filter(s=>/lyon|villeurbanne/i.test(s.com));carte.fitBounds((L9.length>20?L9:S).map(s=>[s.lat,s.lng]),{padding:[12,12],animate:false})}
+}
+function aide(o,msg){if(o&&ouverte&&msg&&!/^Cette/.test(msg))montrer(false);$('aide').hidden=!o;$('zone').classList.toggle('ouvert',o);$('fermer').hidden=!st.length;if(msg)$('ap').textContent=msg;$('err').textContent=''}
+const MSG="Cette page ne peut pas joindre le Grand Lyon d'ici. Le fichier officiel donne le même état, à la minute du téléchargement.";
+function importer(t){
+  try{const S=lire(t);direct=false;st=S;relever(Date.now());recu(S,Date.now());mem.set('releve',{t:t.length<2e6?t:'',d:quand});$('etat').textContent=`Fichier importé à ${heure(quand)}. Pour des chiffres à jour, importez-en un nouveau.`}
+  catch{$('err').textContent="Ce contenu n'est pas le fichier des stations Vélo'v. Vérifiez qu'il est complet et réessayez."}
+}
+addEventListener('securitypolicyviolation',e=>{if(/connect/.test(e.effectiveDirective))bloque=true});
+async function charger(){
+  if(occupe)return;occupe=true;essai=Date.now();$('maj').disabled=true;
+  try{
+    const r=await fetch(BASE+'application/json',{cache:'no-store',signal:AbortSignal.timeout(20000)});
+    if(!r.ok)throw Error(r.status);
+    const S=lire(await r.text());direct=true;st=S;relever(Date.now());recu(S,Date.now());
+    $('etat').textContent=`En direct, relevé de ${heure(quand)}. Actualisation chaque minute.`;
+  }catch(e){
+    if(st.length){$('etat').textContent=direct?`Connexion perdue. Dernier relevé : ${heure(quand)}.`:`Fichier importé à ${heure(quand)}. Connexion directe impossible.`}
+    else{
+      const o=mem.get('releve');let ok=false;
+      if(o?.t)try{recu(lire(o.t),o.d);ok=true;$('etat').textContent=`Fichier importé à ${heure(o.d)}. Ces chiffres ont pu changer.`}catch{}
+      if(!ok){$('etat').textContent='Connexion directe impossible.';aide(true,MSG)}
+    }
+    if(bloque)$('maj').hidden=true;
+  }
+  occupe=false;$('maj').disabled=false;
+}
+$('lien').href=BASE+'CSV';
+$('maj').onclick=charger;$('imp').onclick=()=>aide(true,'Utile quand la connexion directe est impossible.');$('fermer').onclick=()=>aide(false);
+$('fic').onchange=async e=>{const f=e.target.files[0];if(f)importer(await f.text());e.target.value=''};
+$('col').oninput=e=>{if(e.target.value.length>300){importer(e.target.value);if($('aide').hidden)e.target.value=''}};
+$('q').oninput=tout;
+$('filtres').onclick=e=>{const b=e.target.closest('button');if(b){filtre=b.dataset.f;mem.set('filtre',filtre);tout()}};
+$('liste').onclick=e=>{const l=e.target.closest('li[data-id]');if(!l)return;const id=l.dataset.id;
+  if(e.target.closest('.fav')){favs.has(id)?favs.delete(id):favs.add(id);mem.set('favs',[...favs]);sauver();tout()}
+  else if(e.target.closest('.s')){aide(false);choisir(id,true)}};
+liste();montrer(location.hash==='#courbes');reprise().then(synchro);charger();
+// Onglet visible : la carte se met à jour chaque minute. En arrière-plan : seulement quand un relevé est dû.
+function veille(){
+  const t=Date.now(),du=suivi.size&&Math.floor(cren(t)/inter)>Math.floor(dernier/inter);if(cren(t)-archMin>=360&&archMin)archiver();if(depot&&t-syncT>(syncT?18e5:0))synchro();if(bloque)return;
+  if((du&&t-essai>25000)||(!document.hidden&&t-essai>55000))charger();
+}
+setInterval(veille,15000);document.addEventListener('visibilitychange',()=>{if(document.hidden)sauver();veille()});
+}</script></body></html>
